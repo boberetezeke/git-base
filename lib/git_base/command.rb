@@ -16,8 +16,8 @@ module GitBase
       run("rm #{filename}")
     end
 
-    def commit(commit_message_file_path)
-      run("commit --file #{commit_message_file_path}")
+    def commit(commit_message_file_path, amend: false)
+      run("commit --file #{commit_message_file_path}#{amend ? ' --amend' : ''}")
     end
 
     def checkout(branch_name, create: false)
@@ -124,7 +124,7 @@ module GitBase
         when /^commit (.*)$/
           unless entry.empty?
             entry[:message] = message
-            entry[:changes_summary] = yaml
+            entry[:changes_summaries] = yaml
             json.push(entry)
             entry = {}
             yaml = ""
@@ -143,7 +143,7 @@ module GitBase
         end
       end
       entry[:message] = message
-      entry[:changes_summary] = yaml
+      entry[:changes_summaries] = yaml
       json.push(entry)
       # output = `bash #{@bin_directory}/log-history.sh #{file_entry.relative_filename}`
       # json = JSON.parse(output)

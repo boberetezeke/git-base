@@ -4,10 +4,11 @@ require "tempfile"
 
 module GitBase
   class Database
-    def initialize(base_directory, bin_directory, initialize_if_doesnt_exist: true)
+    def initialize(base_directory, bin_directory, initialize_if_doesnt_exist: true, group_changes: false)
       @base_directory = File.expand_path(base_directory)
       @bin_directory = File.expand_path(bin_directory)
       @commit_cache = {}
+      @group_changes = group_changes
 
       initialize_git_directory(initialize_if_doesnt_exist)
     end
@@ -129,7 +130,7 @@ module GitBase
       end
 
       current_state = YAML.unsafe_load(File.read(filename))
-      write_commit_entry(object_guid, filename, current_state, {}) do
+      write_commit_entry(filename, current_state, {}, false) do
         Command.new(db_path).rm(fe.relative_filename)
       end
     end
@@ -140,7 +141,7 @@ module GitBase
     # @param object_guid [ObjectGuid] - the guid for the object
     # @param object_attributes [Hash] - a hash of attributes for the object
     #
-    def update(object_guid, object_attributes)
+    def update(object_guid, object_attributes, group_changes: false)
       fe = file_entry_for_object_guid(object_guid)
 
       filename = fe.full_filename(db_path)
@@ -154,31 +155,34 @@ module GitBase
       end
     end
 
-    def write_cached_commit_entry(*args, &block)
+    def write_cached_commit_entry(object_guid, filename, current_state, new_state, &block)
       now = Time.now.strftime("%Y-%m-%d %H:%M:%S")
-      if @commit_cache_time == now
-        if !@commit_cache_commits.empty?
-          @commit_cache_commits.push(args)
-        end
+      diff = difference(object_guid, current_state, new_state)
+      if @commit_cache_time == now && @group_changes
+        @commit_cache_commits.push(diff)
+        use_amend = true
       else
         @commit_cache_time = now
-        @commit_cache_commits = [args]
+        @commit_cache_commits = [diff]
+        use_amend = false
       end
 
-      write_commit_entry(*args, diffs: diffs, &block)
+      write_commit_entry(filename, new_state, @commit_cache_commits, use_amend, &block)
     end
 
-    def write_commit_entry(object_guid, filename, current_state, new_state, diffs: [])
-      diff = difference(object_guid, current_state, new_state)
+    def write_commit_entry(filename, new_state, diffs, use_amend)
+      puts "filename: #{filename}, new_state: #{new_state}"
+      puts "DIFFS: ---------------------------------"
+      puts diffs.to_yaml
+      puts  "---------------------------------------"
       File.open(filename, "w") {|f| f.write new_state.to_yaml } unless new_state == {}
       commit_message_file = Tempfile.new("commit-message")
-
       begin
-        commit_message_file.write diff.to_yaml
+        commit_message_file.write diffs.to_yaml
         commit_message_file.close
         yield
         puts "Time before commit entry: #{Time.now}"
-        Command.new(db_path).commit(commit_message_file.path)
+        Command.new(db_path).commit(commit_message_file.path, amend: use_amend)
         puts "Time after commit entry: #{Time.now}"
       ensure
         commit_message_file.unlink

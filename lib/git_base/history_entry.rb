@@ -13,13 +13,13 @@ module GitBase
     # [Symbol, Change] - the symbol for the field that changed and the change description object
     attr_reader :changes_summary
 
-    def initialize(git_base, json)
+    def initialize(git_base, json, changes_summary)
       @git_base = git_base
       @sha = json[:commit]
       @author = json[:author]
       @message = json[:message]
       @time = Time.parse(json[:date]).utc
-      @changes_summary = YAML::unsafe_load(json[:changes_summary])
+      @changes_summary = changes_summary
     end
 
     def retrieve
