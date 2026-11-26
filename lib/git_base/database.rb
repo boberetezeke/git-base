@@ -171,19 +171,19 @@ module GitBase
     end
 
     def write_commit_entry(filename, new_state, diffs, use_amend)
-      puts "filename: #{filename}, new_state: #{new_state}"
-      puts "DIFFS: ---------------------------------"
-      puts diffs.to_yaml
-      puts  "---------------------------------------"
+      # puts "filename: #{filename}, new_state: #{new_state}"
+      # puts "DIFFS: ---------------------------------"
+      # puts diffs.to_yaml
+      # puts  "---------------------------------------"
       File.open(filename, "w") {|f| f.write new_state.to_yaml } unless new_state == {}
       commit_message_file = Tempfile.new("commit-message")
       begin
         commit_message_file.write diffs.to_yaml
         commit_message_file.close
         yield
-        puts "Time before commit entry: #{Time.now}"
+        # puts "Time before commit entry: #{Time.now}"
         Command.new(db_path).commit(commit_message_file.path, amend: use_amend)
-        puts "Time after commit entry: #{Time.now}"
+        # puts "Time after commit entry: #{Time.now}"
       ensure
         commit_message_file.unlink
       end
