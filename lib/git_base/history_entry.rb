@@ -25,5 +25,9 @@ module GitBase
     def retrieve
       @git_base.version_at(self)
     end
+
+    def to_s
+      "HistoryEntry(sha: #{@sha}, author: #{@author}, message: #{@message}, time: #{@time}, changes_summary: #{@changes_summary})"
+    end
   end
 end

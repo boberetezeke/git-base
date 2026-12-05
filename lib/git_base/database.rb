@@ -250,7 +250,7 @@ module GitBase
         else
           if initialize_if_doesnt_exist
             Dir.chdir(@base_directory) do
-              system("git init")
+              Command.new(db_path).init
             end
           else
             raise ".git directory doesn't exist: #{git_directory}"

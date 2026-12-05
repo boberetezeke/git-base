@@ -19,5 +19,9 @@ module GitBase
       end
       comps.select{|c| c}.size == @changes.keys.size
     end
+
+    def to_s
+      "ChangesSummary(object_guid: #{@object_guid}, changes: #{@changes})"
+    end
   end
 end
