@@ -4,13 +4,16 @@ require "tempfile"
 
 module GitBase
   class Database
-    def initialize(base_directory, bin_directory, initialize_if_doesnt_exist: true, group_changes: false)
+    attr_reader :base_directory, :branch_name
+
+    def initialize(base_directory, bin_directory, initialize_if_doesnt_exist: true, group_changes: false, &initialize_block)
       @base_directory = File.expand_path(base_directory)
       @bin_directory = File.expand_path(bin_directory)
       @commit_cache = {}
+      @branch_name = 'main'
       @group_changes = group_changes
 
-      initialize_git_directory(initialize_if_doesnt_exist)
+      initialize_git_directory(initialize_if_doesnt_exist, &initialize_block)
     end
 
     #
@@ -66,7 +69,13 @@ module GitBase
     # @param branch_name [String] - the name of the branch to switch to
     #
     def switch_to_branch(branch_name, create: false)
-      Command.new(db_path).checkout(branch_name, create: create)
+      if Command.new(db_path).checkout(branch_name, create: create)
+        @branch_name = branch_name
+      end
+    end
+
+    def write_empty_commit
+      Command.new(db_path).commit(nil, message: 'empty commit', empty: true)
     end
 
     #
@@ -214,7 +223,7 @@ module GitBase
     #
     # @param
     def difference(object_guid, current_state, new_state)
-      diff = ChangesSummary.new(object_guid)
+      diff = ChangesSummary.new(object_guid, current_state == {})
       new_state.each do |k,v|
         if current_state[k] != v
           diff.add(Change.new(k, current_state[k], v))
@@ -232,7 +241,7 @@ module GitBase
     #
     # @param initialize_if_doesnt_exist [Boolean] - true if initialize if it doesn't exist
     #
-    def initialize_git_directory(initialize_if_doesnt_exist)
+    def initialize_git_directory(initialize_if_doesnt_exist, &initialize_block)
       unless File.exist?(@base_directory)
         return unless initialize_if_doesnt_exist
         Dir.mkdir(@base_directory)
@@ -251,6 +260,7 @@ module GitBase
           if initialize_if_doesnt_exist
             Dir.chdir(@base_directory) do
               Command.new(db_path).init
+              initialize_block.call(self) if initialize_block
             end
           else
             raise ".git directory doesn't exist: #{git_directory}"
