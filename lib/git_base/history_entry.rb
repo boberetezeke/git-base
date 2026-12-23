@@ -22,6 +22,10 @@ module GitBase
       @changes_summary = changes_summary
     end
 
+    def update_with_merged_changes_summary(merged_changes_summary)
+      @changes_summary = merged_changes_summary
+    end
+
     def retrieve
       @git_base.version_at(self)
     end
