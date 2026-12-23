@@ -4,11 +4,16 @@ require "tempfile"
 
 module GitBase
   class Database
-    def initialize(base_directory, bin_directory, initialize_if_doesnt_exist: true)
+    attr_reader :base_directory, :branch_name
+
+    def initialize(base_directory, bin_directory, initialize_if_doesnt_exist: true, group_changes: false, &initialize_block)
       @base_directory = File.expand_path(base_directory)
       @bin_directory = File.expand_path(bin_directory)
+      @commit_cache = {}
+      @branch_name = 'main'
+      @group_changes = group_changes
 
-      initialize_git_directory(initialize_if_doesnt_exist)
+      initialize_git_directory(initialize_if_doesnt_exist, &initialize_block)
     end
 
     #
@@ -64,7 +69,13 @@ module GitBase
     # @param branch_name [String] - the name of the branch to switch to
     #
     def switch_to_branch(branch_name, create: false)
-      Command.new(db_path).checkout(branch_name, create: create)
+      if Command.new(db_path).checkout(branch_name, create: create)
+        @branch_name = branch_name
+      end
+    end
+
+    def write_empty_commit
+      Command.new(db_path).commit(nil, message: 'empty commit', empty: true)
     end
 
     #
@@ -128,7 +139,7 @@ module GitBase
       end
 
       current_state = YAML.unsafe_load(File.read(filename))
-      write_commit_entry(object_guid, filename, current_state, {}) do
+      write_commit_entry(filename, current_state, {}, false) do
         Command.new(db_path).rm(fe.relative_filename)
       end
     end
@@ -139,7 +150,7 @@ module GitBase
     # @param object_guid [ObjectGuid] - the guid for the object
     # @param object_attributes [Hash] - a hash of attributes for the object
     #
-    def update(object_guid, object_attributes)
+    def update(object_guid, object_attributes, group_changes: false)
       fe = file_entry_for_object_guid(object_guid)
 
       filename = fe.full_filename(db_path)
@@ -148,22 +159,40 @@ module GitBase
       else
         current_state = {}
       end
-      write_commit_entry(object_guid, filename, current_state, object_attributes) do
+      write_cached_commit_entry(object_guid, filename, current_state, object_attributes) do
         Command.new(db_path).add(fe.relative_filename)
       end
     end
 
-    def write_commit_entry(object_guid, filename, current_state, new_state)
+    def write_cached_commit_entry(object_guid, filename, current_state, new_state, &block)
+      now = Time.now.strftime("%Y-%m-%d %H:%M:%S")
       diff = difference(object_guid, current_state, new_state)
+      if @commit_cache_time == now && @group_changes
+        @commit_cache_commits.push(diff)
+        use_amend = true
+      else
+        @commit_cache_time = now
+        @commit_cache_commits = [diff]
+        use_amend = false
+      end
+
+      write_commit_entry(filename, new_state, @commit_cache_commits, use_amend, &block)
+    end
+
+    def write_commit_entry(filename, new_state, diffs, use_amend)
+      # puts "filename: #{filename}, new_state: #{new_state}"
+      # puts "DIFFS: ---------------------------------"
+      # puts diffs.to_yaml
+      # puts  "---------------------------------------"
       File.open(filename, "w") {|f| f.write new_state.to_yaml } unless new_state == {}
       commit_message_file = Tempfile.new("commit-message")
       begin
-        commit_message_file.write diff.to_yaml
+        commit_message_file.write diffs.to_yaml
         commit_message_file.close
         yield
-        puts "Time before commit entry: #{Time.now}"
-        Command.new(db_path).commit(commit_message_file.path)
-        puts "Time after commit entry: #{Time.now}"
+        # puts "Time before commit entry: #{Time.now}"
+        Command.new(db_path).commit(commit_message_file.path, amend: use_amend)
+        # puts "Time after commit entry: #{Time.now}"
       ensure
         commit_message_file.unlink
       end
@@ -194,7 +223,7 @@ module GitBase
     #
     # @param
     def difference(object_guid, current_state, new_state)
-      diff = ChangesSummary.new(object_guid)
+      diff = ChangesSummary.new(object_guid, current_state == {})
       new_state.each do |k,v|
         if current_state[k] != v
           diff.add(Change.new(k, current_state[k], v))
@@ -212,7 +241,7 @@ module GitBase
     #
     # @param initialize_if_doesnt_exist [Boolean] - true if initialize if it doesn't exist
     #
-    def initialize_git_directory(initialize_if_doesnt_exist)
+    def initialize_git_directory(initialize_if_doesnt_exist, &initialize_block)
       unless File.exist?(@base_directory)
         return unless initialize_if_doesnt_exist
         Dir.mkdir(@base_directory)
@@ -230,7 +259,8 @@ module GitBase
         else
           if initialize_if_doesnt_exist
             Dir.chdir(@base_directory) do
-              system("git init")
+              Command.new(db_path).init
+              initialize_block.call(self) if initialize_block
             end
           else
             raise ".git directory doesn't exist: #{git_directory}"

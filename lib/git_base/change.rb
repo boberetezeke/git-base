@@ -18,5 +18,9 @@ module GitBase
         @change_type == other.change_type &&
         @complete == other.complete
     end
+
+    def to_s
+      "Change(name: #{@name}, old_value: #{@old_value}, new_value: #{@new_value}, change_type: #{@change_type}, complete: #{@complete})"
+    end
   end
 end
